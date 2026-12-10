@@ -26,6 +26,9 @@ JSON = JSONB
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING)
     type_annotation_map = {dict: JSONB, list: JSONB, Decimal: Money, uuid.UUID: UUID(as_uuid=True)}
+    # Fetch server-generated values (created_at/updated_at) with RETURNING so objects are usable after flush in
+    # async code without implicit lazy IO.
+    __mapper_args__ = {"eager_defaults": True}
 
 
 def pk() -> Mapped[uuid.UUID]:

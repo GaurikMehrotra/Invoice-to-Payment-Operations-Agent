@@ -132,8 +132,6 @@ async def receive_webhook(session: AsyncSession, org_id: uuid.UUID, endpoint_id:
     try:
         verify_signature(secret.secret.get_secret_value(), body, signature, tolerance_seconds=ep.tolerance_seconds)
     except SecurityViolation as e:
-        await audit(session, "webhook.rejected", "webhook_endpoint", ep.id, org_id=org_id, outcome="denied",
-                    actor_id=f"webhook:{ep.name}", actor_type="system", details={"reason": str(e)[:200]})
         raise Forbidden(f"webhook rejected: {e}") from e
     try:
         event = parse_event(body)  # size-limited (1 MiB) by integration_core

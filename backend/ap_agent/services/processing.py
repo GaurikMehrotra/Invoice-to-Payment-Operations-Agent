@@ -24,6 +24,7 @@ from . import approvals, duplicates, matching, queue, suppliers, validation, wor
 from . import exceptions as exc_svc
 from .exceptions import Evidence, Finding
 from .extraction.pipeline import run_extraction
+from .extraction.parsing import normalize_name
 from .invoices import new_version
 from .policy import merged
 from .scanning import get_scanner, may_proceed
@@ -101,19 +102,30 @@ async def step_extract(session: AsyncSession, inv: Invoice) -> None:
                               evidence_refs=[f"extraction_run:{out.run.id}"])
 
 
-async def review_findings(session: AsyncSession, inv: Invoice) -> list:
+def _corroborated(f: ExtractedField, res) -> bool:
+    """A low-confidence supplier name is corroborated when the supplier was resolved deterministically by tax id and
+    the extracted name equals the master name or a registered alias (master data, not a model, confirms it)."""
+    if f.field_path != "header.supplier_name" or not res or not res.supplier or res.basis != "tax_id" or not f.evidence_verified:
+        return False
+    s = res.supplier
+    names = {normalize_name(s.name), normalize_name(s.legal_name)} | {
+        i.value_normalized for i in s.identifiers if i.id_type == "alias"}
+    return normalize_name(f.value) in names
+
+
+async def review_findings(session: AsyncSession, inv: Invoice, res=None) -> list:
     """Fields the extractor was unsure about (low confidence or evidence not verified) block until a person corrects
     or confirms them (a correction with the same value counts as confirmation)."""
     run = (await session.execute(select(ExtractionRun).where(ExtractionRun.invoice_id == inv.id,
                                                              ExtractionRun.status == "succeeded")
-                                 .order_by(ExtractionRun.created_at.desc()).limit(1))).scalar_one_or_none()
+                                 .order_by(ExtractionRun.started_at.desc()).limit(1))).scalar_one_or_none()
     if not run:
         return []
     flagged = (await session.execute(select(ExtractedField).where(ExtractedField.run_id == run.id,
                                                                   ExtractedField.needs_review.is_(True)))).scalars().all()
     reviewed = set((await session.execute(select(ExtractionCorrection.field_path).where(
-        ExtractionCorrection.invoice_id == inv.id, ExtractionCorrection.created_at >= run.created_at))).scalars().all())
-    pending = [f for f in flagged if f.field_path not in reviewed]
+        ExtractionCorrection.invoice_id == inv.id, ExtractionCorrection.created_at >= run.started_at))).scalars().all())
+    pending = [f for f in flagged if f.field_path not in reviewed and not _corroborated(f, res)]
     if not pending:
         return []
     return [await exc_svc.raise_finding(session, inv, Finding(
@@ -153,7 +165,7 @@ async def step_evaluate(session: AsyncSession, inv: Invoice, org: Organization) 
     ev = await validation.field_evidence(session, inv)
     checks, rp, tp = validation.run_checks(inv, org, res, ev)
     vrun = await validation.persist(session, inv, checks, rp, tp)
-    await exc_svc.reconcile_source(session, inv, "extraction_review", await review_findings(session, inv))
+    await exc_svc.reconcile_source(session, inv, "extraction_review", await review_findings(session, inv, res))
     dup_status, _ = await duplicates.check(session, inv, org.settings)
     if validation.blocking_failures(checks):
         await workflow.transition(session, inv, "validation_failed", trigger="validation_completed", actor_id=WORKER,
@@ -215,7 +227,7 @@ async def run(org_id: uuid.UUID, invoice_id: uuid.UUID, *, max_steps: int = 10) 
         for _ in range(max_steps):
             async with tenant_session(org_id) as session:
                 inv = (await session.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.org_id == org_id)
-                                             .with_for_update())).scalar_one()
+                                             .with_for_update(key_share=True))).scalar_one()
                 org = await session.get(Organization, org_id)
                 more = await advance(session, inv, org)
                 state = inv.state

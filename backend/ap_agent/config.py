@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     mcp_tool_timeout_seconds: float = 20.0
 
     worker_poll_seconds: float = 1.0
+    worker_sweep_seconds: float = 30.0
     worker_lease_seconds: int = 120
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 

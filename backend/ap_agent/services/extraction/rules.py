@@ -120,9 +120,12 @@ def extract_with_rules(doc: NormalizedDocument) -> InvoiceExtraction:
     if header["invoice_date"].evidence and header["invoice_date"].evidence == header["due_date"].evidence:
         header["invoice_date"] = empty_ev()
     if header["supplier_name"].missing and lines:  # letterhead fallback, low confidence
-        ref, text, conf = lines[0]
-        if not re.search(r"(?i)invoice", text):
-            header["supplier_name"] = _ev(re.split(r"\s{2,}", text)[0], ref, 0.5 * conf)
+        for ref, text, conf in lines[:3]:  # letterhead: first non-"INVOICE" text at the top of page 1
+            cells = [c for c in re.split(r"\s{2,}", text)
+                     if c.strip() and not re.search(r"(?i)\b(tax\s*)?invoice\b", c) and ":" not in c]
+            if cells:
+                header["supplier_name"] = _ev(cells[0], ref, 0.6 * conf)
+                break
     if header["currency"].missing:
         for ref, text, conf in lines:
             codes = [c for c in re.findall(r"\b([A-Z]{3})\b", text) if c in ISO_CURRENCIES]

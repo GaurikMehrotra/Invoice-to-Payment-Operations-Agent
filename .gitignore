@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# runtime data (documents, mailbox, objects) — never committed
+backend/var/
+var/
+# secrets
+.env
+.env.*
+!.env.example
+# frontend
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

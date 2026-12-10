@@ -1,0 +1,33 @@
+[project]
+name = "ap-agent"
+version = "0.1.0"
+description = "Invoice-to-Payment Operations Agent (Project 2) built on integration-core"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "integration-core[jsonschema] @ git+https://github.com/GaurikMehrotra/enterprise-integration-data-migration-platform.git@31fb27c110f34d3afe3b59647d86b48de4c17c94#subdirectory=packages/integration_core",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "sqlalchemy[asyncio]>=2.0.30",
+    "asyncpg>=0.29",
+    "alembic>=1.13",
+    "redis>=5.0",
+    "python-multipart>=0.0.9",
+    "pyjwt>=2.8",
+    "argon2-cffi>=23.1",
+    "pdfplumber>=0.11",
+    "pypdfium2>=4.30",
+    "pytesseract>=0.3.10",
+    "pillow>=10.4",
+    "anthropic>=0.60",
+    "openai>=1.40",
+    "langgraph>=0.2",
+    "mcp>=1.13",
+    "prometheus-client>=0.20",
+    "reportlab>=4.2",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false

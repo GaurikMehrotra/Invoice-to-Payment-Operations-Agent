@@ -147,10 +147,18 @@ async def act(session: AsyncSession, org_id: uuid.UUID, exception_id: uuid.UUID,
         raise NotFound("exception not found")
     if not note.strip():
         raise InvalidInput("a note is required")
-    transitions = {"note": None, "request_info": "info_requested", "resolve": "resolved", "reopen": "reopened"}
+    transitions = {"note": None, "request_info": "info_requested", "resolve": "resolved", "reopen": "reopened",
+                   "confirm_draft": "open", "discard_draft": "resolved"}
     if action not in transitions:
         raise InvalidInput(f"unknown action {action}")
     to = transitions[action]
+    if (exc.status == "draft") != action.endswith("_draft") and action != "note":
+        raise PolicyViolation("drafts can only be confirmed or discarded" if exc.status == "draft"
+                              else "only draft exceptions can be confirmed or discarded")
+    if action == "confirm_draft":
+        exc.blocking, exc.title = True, exc.title.removeprefix("[Draft] ")
+    if action == "discard_draft":
+        exc.resolution_note, exc.resolved_by, exc.resolved_at = f"Draft discarded: {note}", user_id, datetime.now(UTC)
     if action == "resolve" and exc.status == "resolved":
         raise PolicyViolation("exception already resolved")
     if action == "reopen" and exc.status != "resolved":

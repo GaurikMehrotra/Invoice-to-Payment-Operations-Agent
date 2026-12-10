@@ -18,7 +18,8 @@ import socket
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from integration_core import TenantContext, configure_json_logging, tenant_scope
+from integration_core import TenantContext, tenant_scope
+from integration_core.observability import configure_json_logging
 from integration_core.errors import IntegrationError
 from sqlalchemy import select
 
@@ -36,7 +37,7 @@ async def handle(task: Task) -> None:
     org_id = task.org_id
     p = task.payload or {}
     ctx = TenantContext(tenant_id=str(org_id), actor_id=WORKER_ID, actor_type="worker",
-                        correlation_id=task.correlation_id)
+                        correlation_id=task.correlation_id or uuid.uuid4().hex)
     with tenant_scope(ctx):
         if task.kind == "process_invoice":
             await processing.run(org_id, uuid.UUID(p["invoice_id"]))

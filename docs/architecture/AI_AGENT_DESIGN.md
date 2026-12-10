@@ -7,8 +7,9 @@ decides validation, duplicates, matching, approval, exception resolution or paym
 ## Provider abstraction (`services/ai/`)
 `AP_AI_PROVIDER` = `anthropic` | `openai` | `openai_compatible` | `demo`.
 * **anthropic** – official SDK, model default `claude-opus-5-5`, adaptive thinking, effort `medium`, JSON-schema
-  structured output. **Server-side refusal fallbacks are enabled** (`betas=["server-side-fallback-2026-07-01"]`,
-  `fallbacks="default"`); a remaining `refusal` stop reason is recorded as a failed invocation.
+  structured output. Server-side refusal fallbacks are **disabled**: a policy refusal is recorded as a failed
+  invocation (`error_category=refusal`) and is never retried on another model or replaced by demo output. Only
+  technical failures (timeouts, connection errors, 429, 5xx) are retried, on the same model.
 * **openai / openai_compatible** – official SDK, JSON-schema response format, optional base URL.
 * **demo** – deterministic templates, mode `demo`, labelled "DEMO (deterministic template, not a model)" in the API
   and UI. Never presented as a model response. Used automatically only when configured; no API key is assumed.

@@ -48,14 +48,14 @@ class AnthropicProvider:
     async def structured(self, req: StructuredRequest) -> tuple[BaseModel, Usage]:
         a = self._anthropic
         try:
-            resp = await self.client.beta.messages.create(
+            resp = await self.client.messages.create(
                 model=self.model, max_tokens=req.max_tokens, system=req.system,
                 messages=[{"role": "user", "content": req.user}],
                 thinking={"type": "adaptive"}, output_config={
                     "effort": "medium",
-                    "format": {"type": "json_schema", "schema": strict_json_schema(req.schema)}},
-                # Server-side refusal fallback (routes by refusal category).
-                betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+                    "format": {"type": "json_schema", "schema": strict_json_schema(req.schema)}})
+            # No refusal fallback: a policy refusal is final and is never re-sent to another model. Only technical
+            # failures (timeouts, connection errors, 429, 5xx/overloaded) are marked retryable below.
         except a.RateLimitError as e:
             raise ProviderError("rate limited by provider", "rate_limited", True) from e
         except a.APITimeoutError as e:
@@ -71,8 +71,8 @@ class AnthropicProvider:
                                 "provider_error", e.status_code >= 500) from e
         usage = Usage(resp.usage.input_tokens, resp.usage.output_tokens,
                       _estimate(self.model, resp.usage.input_tokens, resp.usage.output_tokens))
-        if resp.stop_reason == "refusal":
-            raise ProviderError("model declined the request", "refusal")
+        if resp.stop_reason == "refusal":  # non-retryable; recorded as a failed invocation, no substitution
+            raise ProviderError("model declined the request", "refusal", retryable=False)
         if resp.stop_reason == "max_tokens":
             raise ProviderError("model output truncated (max_tokens)", "truncated")
         text = "".join(b.text for b in resp.content if b.type == "text")

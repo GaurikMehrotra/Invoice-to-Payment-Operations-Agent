@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from ..errors import NotFound
 from ..models import (
     ApprovalDecision, ApprovalRequest, DuplicateCandidate, ExceptionEvent, FinanceSubmission, Invoice,
-    InvoiceException, PaymentInstruction, SimulatedLedgerEntry,
+    InvoiceException, PaymentInstruction, SimulatedLedgerEntry, User,
 )
 from ..services import approvals, duplicates, payments, processing, workflow
 from ..services import exceptions as exc_svc
@@ -128,6 +128,44 @@ async def review_duplicate(candidate_id: uuid.UUID, body: DuplicateReview, dep: 
 
 # --- approvals ----------------------------------------------------------------------------------------------------
 
+async def _decorate(s, ctx, r: ApprovalRequest, inv: Invoice, decisions: bool = False) -> dict:
+    """Request + invoice summary + whether *this* user may decide, with the reasons if not. Display only: the service
+    re-checks every rule (including currency-aware limits) when a decision is submitted."""
+    decs = (await s.execute(select(ApprovalDecision).where(ApprovalDecision.request_id == r.id)
+                            .order_by(ApprovalDecision.created_at))).scalars().all()
+    approved_by = {str(d.approver_id) for d in decs if d.decision == "approve"}
+    uid = str(ctx.user.id)
+    blockers = []
+    if r.status not in ("pending", "on_hold"):
+        blockers.append(f"request is {r.status}")
+    if inv.uploaded_by and str(inv.uploaded_by) == uid:
+        blockers.append("you uploaded this invoice")
+    if r.requested_by_type == "user" and r.requested_by_id == uid:
+        blockers.append("you requested this approval")
+    if uid in approved_by:
+        blockers.append("you already approved")
+    if not set(ctx.membership.roles) & set(r.approver_roles):
+        blockers.append("your role is not an approver role for this policy")
+    lim = ctx.membership.approval_limit
+    if lim is not None and r.amount > lim:
+        blockers.append(f"amount exceeds your approval limit {format(lim, 'f')}")
+    extra = {"invoice": {"id": inv.id, "reference": inv.reference, "supplier_name": inv.supplier_name,
+                         "invoice_number": inv.invoice_number, "state": inv.state, "risk_level": inv.risk_level,
+                         "due_date": inv.due_date, "current_version": inv.current_version,
+                         "grand_total": inv.grand_total, "currency": inv.currency},
+             "approvals_so_far": len(approved_by),
+             "can_decide": ctx.can("approval.decide") and not blockers,
+             "decision_blockers": blockers if ctx.can("approval.decide") else ["your role cannot decide approvals"]}
+    if decisions:
+        names = {}
+        for d in decs:
+            if d.approver_id not in names:
+                u = await s.get(User, d.approver_id)
+                names[d.approver_id] = u.full_name if u else str(d.approver_id)
+        extra["decisions"] = [row(d, extra={"approver_name": names[d.approver_id]}) for d in decs]
+    return row(r, extra=extra)
+
+
 @router.get("/approvals")
 async def approval_inbox(status: str = "pending,on_hold", mine: bool = False, p: Page = PageDep,
                          dep: Dep = requires("approval.read")):
@@ -138,29 +176,7 @@ async def approval_inbox(status: str = "pending,on_hold", mine: bool = False, p:
     total = (await s.execute(select(func.count()).select_from(ApprovalRequest).where(*cond))).scalar_one()
     rows = (await s.execute(select(ApprovalRequest, Invoice).join(Invoice, Invoice.id == ApprovalRequest.invoice_id)
                             .where(*cond).order_by(ApprovalRequest.expires_at).limit(p.limit).offset(p.offset))).all()
-    out = []
-    for r, inv in rows:
-        decs = (await s.execute(select(ApprovalDecision).where(ApprovalDecision.request_id == r.id))).scalars().all()
-        approved_by = {str(d.approver_id) for d in decs if d.decision == "approve"}
-        uid = str(ctx.user.id)
-        blockers = []
-        if inv.uploaded_by and str(inv.uploaded_by) == uid:
-            blockers.append("you uploaded this invoice")
-        if r.requested_by_type == "user" and r.requested_by_id == uid:
-            blockers.append("you requested this approval")
-        if uid in approved_by:
-            blockers.append("you already approved")
-        if not set(ctx.membership.roles) & set(r.approver_roles):
-            blockers.append("your role is not an approver role for this policy")
-        lim = ctx.membership.approval_limit
-        if lim is not None and r.amount > lim:
-            blockers.append(f"amount exceeds your approval limit {format(lim, 'f')}")
-        out.append(row(r, extra={"invoice": {"id": inv.id, "reference": inv.reference, "supplier_name": inv.supplier_name,
-                                             "invoice_number": inv.invoice_number, "state": inv.state,
-                                             "risk_level": inv.risk_level, "due_date": inv.due_date},
-                                 "approvals_so_far": len(approved_by),
-                                 "can_decide": ctx.can("approval.decide") and not blockers,
-                                 "decision_blockers": blockers}))
+    out = [await _decorate(s, ctx, r, inv) for r, inv in rows]
     return page(out, total, p)
 
 
@@ -171,9 +187,8 @@ async def get_approval(request_id: uuid.UUID, dep: Dep = requires("approval.read
                                                        ApprovalRequest.org_id == ctx.org_id))).scalar_one_or_none()
     if not r:
         raise NotFound("approval request not found")
-    decs = (await s.execute(select(ApprovalDecision).where(ApprovalDecision.request_id == r.id)
-                            .order_by(ApprovalDecision.created_at))).scalars().all()
-    return row(r, extra={"decisions": [row(d) for d in decs]})
+    inv = await s.get(Invoice, r.invoice_id)
+    return await _decorate(s, ctx, r, inv, decisions=True)
 
 
 class DecisionIn(BaseModel):

@@ -253,7 +253,7 @@ async def list_credentials(dep: Dep = requires("integration.read")):
 
 class CredentialIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    secret: dict  # integration_core credential shape, e.g. {"kind": "api_key", "key": "..."}
+    secret: dict  # integration_core credential shape, e.g. {"kind": "api_key", "api_key": "..."}
 
 
 @router.post("/credentials")

@@ -165,7 +165,7 @@ def demo_explanation(st: State) -> Explanation:
         ref = f"exception:{e['id']}"
         related = [r for r in by_ref if r.startswith(("match_line:", "check:", "po_line:"))][:3]
         facts.append(Cited(statement=f"Open {e['severity']} exception: {e['title']}.", evidence_refs=[ref]))
-        if related:
+        if related and not any(set(c.evidence_refs) == set(related) for c in results):
             results.append(Cited(statement="Deterministic comparison: " + "; ".join(
                 str(by_ref[r]["value"])[:160] for r in related), evidence_refs=related))
         checks.append(exc_svc.CATEGORIES[e["category"]][2])

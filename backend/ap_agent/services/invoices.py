@@ -32,7 +32,7 @@ async def next_reference(session: AsyncSession, org_id: uuid.UUID, prefix: str, 
 async def get_invoice(session: AsyncSession, org_id: uuid.UUID, invoice_id: uuid.UUID, *, lock: bool = False) -> Invoice:
     q = select(Invoice).where(Invoice.id == invoice_id, Invoice.org_id == org_id)
     if lock:
-        q = q.with_for_update()
+        q = q.with_for_update(key_share=True)  # FOR NO KEY UPDATE: does not block FK checks
     inv = (await session.execute(q)).scalar_one_or_none()
     if not inv:
         raise NotFound("invoice not found")

@@ -101,7 +101,7 @@ async def raise_finding(session: AsyncSession, inv: Invoice, f: Finding, source:
         exc = InvoiceException(org_id=inv.org_id, invoice_id=inv.id, invoice_line_no=f.line_no, category=f.category,
                                severity=f.severity or sev, blocking=f.blocking, status="open", source=source,
                                dedupe_key=f.dedupe_key, title=f.title or title, description=f.description,
-                               deterministic_result=f.deterministic_result, recommended_action=action)
+                               deterministic_result=f.deterministic_result, recommended_action=action, evidence=[])
         session.add(exc)
         await session.flush()
         session.add(ExceptionEvent(org_id=inv.org_id, exception_id=exc.id, action="created", to_status="open",

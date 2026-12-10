@@ -179,7 +179,7 @@ async def submit_instruction(session: AsyncSession, instruction_id: uuid.UUID, s
         raise NotFound("payment instruction not found")
     if pi.status == "submitted":
         return pi
-    inv = (await session.execute(select(Invoice).where(Invoice.id == pi.invoice_id).with_for_update())).scalar_one()
+    inv = (await session.execute(select(Invoice).where(Invoice.id == pi.invoice_id).with_for_update(key_share=True))).scalar_one()
     if inv.state != "payment_instruction_prepared":
         raise PolicyViolation(f"invoice is {inv.state}; expected payment_instruction_prepared")
     if inv.current_version != pi.invoice_version or inv.content_hash != pi.content_hash:

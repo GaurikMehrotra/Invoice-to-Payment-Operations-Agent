@@ -87,7 +87,7 @@ async def match(session: AsyncSession, inv: Invoice, settings: dict) -> MatchRun
     findings: list[Finding] = []
     po = await find_po(session, inv.org_id, inv.po_number)
     run = MatchRun(org_id=inv.org_id, invoice_id=inv.id, invoice_version=inv.current_version, po_id=po.id if po else None,
-                   status="matched", tolerance_policy={**mp, "rounding": pol["rounding"]["mode"]}, totals={})
+                   status="matched", tolerance_policy={**mp, "rounding": pol["rounding"]["mode"]}, totals={}, lines=[])
     session.add(run)
     await session.flush()
     inv_ev = Evidence(f"inv:header.po_number", "invoice", "PO number on invoice", inv.po_number)

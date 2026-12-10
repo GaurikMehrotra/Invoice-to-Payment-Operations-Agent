@@ -107,7 +107,8 @@ async def check(session: AsyncSession, inv: Invoice, settings: dict) -> tuple[st
         await session.execute(delete(PayableKey).where(PayableKey.invoice_id == inv.id))
         be = normalize_name(inv.billing_entity)
         res = await session.execute(insert(PayableKey).values(
-            id=uuid.uuid4(), org_id=inv.org_id, supplier_id=inv.supplier_id, invoice_number_norm=inv.invoice_number_norm,
+            id=uuid.uuid4(), org_id=inv.org_id, invoice_id=inv.id, supplier_id=inv.supplier_id,
+            invoice_number_norm=inv.invoice_number_norm,
             billing_entity_norm=be).on_conflict_do_nothing().returning(PayableKey.id))
         if res.scalar_one_or_none() is None:
             holder = (await session.execute(select(PayableKey).where(

@@ -159,7 +159,7 @@ async def decide(session: AsyncSession, *, principal: Principal, membership: Mem
         .with_for_update())).scalar_one_or_none()
     if not req:
         raise NotFound("approval request not found")
-    inv = (await session.execute(select(Invoice).where(Invoice.id == req.invoice_id).with_for_update())).scalar_one()
+    inv = (await session.execute(select(Invoice).where(Invoice.id == req.invoice_id).with_for_update(key_share=True))).scalar_one()
     user_id = uuid.UUID(principal.id)
     if decision not in ("approve", "reject", "request_changes", "hold", "release_hold", "comment"):
         raise InvalidInput("unknown decision")

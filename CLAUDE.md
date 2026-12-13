@@ -28,4 +28,6 @@ Guidance for working in this repository (Project 2, Invoice-to-Payment Operation
 
 ## Commands
 `make deps install migrate seed`, `make api`, `make worker`, `make web`, `make typecheck`.
+Tests: `make test-db` once, then `make test` (backend) and `make e2e` (browser, against a seeded running stack).
+Run `make test` after any change to approvals, payments, workflow, RBAC, MCP tools or the AI gateway.
 Backend: `cd backend && uv run ...`. Frontend: `cd frontend && npm run build`.

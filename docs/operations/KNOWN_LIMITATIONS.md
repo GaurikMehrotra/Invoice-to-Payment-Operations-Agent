@@ -13,6 +13,7 @@
 * **Webhook intake** body limit is 1 MiB (integration_core `parse_event`); use the upload API for larger files.
 * **Tax checks** are tenant-configured rules only. Not legal or tax advice.
 * **No automatic FX conversion**; finance dashboards group totals by currency.
-* Testing and deployment were out of scope: there is no automated test suite or deployment configuration beyond a
-  local docker-compose for dependencies. Manual smoke checks were run against the API and UI.
+* Automated tests cover the backend (pytest unit + API integration suite) and the frontend (typecheck, production
+  build, Playwright end-to-end script); see LOCAL_SETUP.md. There is no CI pipeline and no load, penetration or
+  live-AI-provider testing. Deployment is out of scope: only a local docker-compose for dependencies is provided.
 * Single-node local object storage (integration_core LocalObjectStore).

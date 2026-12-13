@@ -159,6 +159,12 @@ async def patch_member(membership_id: uuid.UUID, body: MemberPatch, dep: Dep = r
         _check_roles(data["roles"] or [])
         if m.user_id == ctx.user.id and "org_admin" not in data["roles"]:
             raise PolicyViolation("you cannot remove your own administrator role")
+    if m.user_id == ctx.user.id:
+        # Separation of duties: nobody can widen their own authority. Granting yourself a role or changing your own
+        # approval limit would let an administrator bypass approval policy, so another administrator must do it.
+        granted = set(data.get("roles") or []) - set(m.roles or [])
+        if granted or "approval_limit" in data or "approval_limit_currency" in data:
+            raise PolicyViolation("your own roles and approval limit must be changed by another administrator")
     if m.user_id == ctx.user.id and data.get("is_active") is False:
         raise PolicyViolation("you cannot deactivate yourself")
     before = {"roles": m.roles, "approval_limit": ser(m.approval_limit), "is_active": m.is_active}

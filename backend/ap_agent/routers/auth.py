@@ -121,7 +121,7 @@ async def login(body: LoginIn, request: Request):
 
 @router.post("/refresh")
 async def refresh(body: RefreshIn):
-    """Rotating refresh tokens: each refresh token works once; reuse of an old token revokes the session."""
+    """Rotating refresh tokens: each refresh token works once; a used or revoked token is rejected (401)."""
     async with system_session() as db:
         sess = (await db.execute(select(AuthSession).where(
             AuthSession.refresh_token_hash == token_hash(body.refresh_token)).with_for_update())).scalar_one_or_none()

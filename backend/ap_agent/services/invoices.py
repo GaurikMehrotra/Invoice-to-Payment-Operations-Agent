@@ -79,14 +79,24 @@ def apply_values(inv: Invoice, header: dict[str, str | None], lines: list[dict[s
     inv.currency = parse_currency(header.get("currency"))
     for f in HEADER_MONEY:
         setattr(inv, f, parse_decimal(header.get(f)))
-    inv.lines.clear()
+    # Update lines in place by line number. Clearing and re-adding would make the unit of work INSERT the new rows
+    # before DELETEing the orphans, violating UNIQUE (invoice_id, line_no) on corrections and re-extraction.
+    existing = {ln.line_no: ln for ln in inv.lines}
     for i, ln in enumerate(lines, start=1):
-        inv.lines.append(InvoiceLine(
-            org_id=inv.org_id, line_no=i, sku=(ln.get("sku") or None), description=(ln.get("description") or None),
+        values = dict(
+            sku=(ln.get("sku") or None), description=(ln.get("description") or None),
             unit=(ln.get("unit") or None), po_line_ref=_line_ref(ln.get("po_line_ref")),
             quantity=parse_decimal(ln.get("quantity")), unit_price=parse_decimal(ln.get("unit_price")),
             discount=parse_decimal(ln.get("discount")), tax_rate=parse_percent(ln.get("tax_rate")),
-            tax_amount=parse_decimal(ln.get("tax_amount")), line_total=parse_decimal(ln.get("line_total"))))
+            tax_amount=parse_decimal(ln.get("tax_amount")), line_total=parse_decimal(ln.get("line_total")))
+        if i in existing:
+            for k, v in values.items():
+                setattr(existing[i], k, v)
+        else:
+            inv.lines.append(InvoiceLine(org_id=inv.org_id, line_no=i, **values))
+    for no, row in existing.items():
+        if no > len(lines):
+            inv.lines.remove(row)
 
 
 def _line_ref(v: str | None) -> str | None:

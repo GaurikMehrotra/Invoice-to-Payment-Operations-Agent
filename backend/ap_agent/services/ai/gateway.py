@@ -96,12 +96,18 @@ async def run_structured(org_id: uuid.UUID, req: StructuredRequest, *, invoice_i
     if limit_msg:
         status, err_cat, err = "blocked_limit", "limit", limit_msg
     else:
+        last: list[ProviderError] = []  # retry_async re-raises its own classified error without the cause
+
+        tries = [0]
+
         async def call():
+            tries[0] += 1
             try:
                 if p.mode == DEMO:
                     return await p.structured(req, demo=demo)
                 return await p.structured(req)
             except ProviderError as e:
+                last.append(e)
                 if e.category == "rate_limited":
                     raise RateLimitedError(str(e)) from e
                 if e.retryable:
@@ -113,7 +119,8 @@ async def run_structured(org_id: uuid.UUID, req: StructuredRequest, *, invoice_i
                 call, RetryPolicy(max_attempts=get_settings().ai_max_retries + 1, base_delay=1.0, max_delay=20),
                 timeout=get_settings().ai_timeout_seconds * 2)
         except Exception as e:  # classified below; never leaks provider internals
-            cause = e.__cause__ if isinstance(e.__cause__, ProviderError) else None
+            attempts = max(attempts, tries[0])
+            cause = last[-1] if last else (e.__cause__ if isinstance(e.__cause__, ProviderError) else None)
             err_cat = cause.category if cause else type(e).__name__
             status = "rejected_output" if err_cat == "schema_validation" else "failed"
             err = str(cause or e)[:500]

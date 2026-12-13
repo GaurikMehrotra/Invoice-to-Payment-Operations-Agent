@@ -2,7 +2,7 @@
 BACKEND := backend
 PY := cd $(BACKEND) && uv run
 
-.PHONY: deps install migrate seed seed-three demo-reset api worker mcp-http web web-build typecheck
+.PHONY: deps install migrate seed seed-three demo-reset api worker mcp-http web web-build typecheck test-db test test-unit e2e
 
 deps:            ## Postgres 16 + Redis (add --profile scan for ClamAV)
 	docker compose up -d postgres redis
@@ -41,3 +41,16 @@ web-build:
 
 typecheck:
 	cd frontend && npm run typecheck
+
+test-db:         ## one-time: create the separate test database (needs a PostgreSQL superuser; docker: make deps first)
+	docker compose exec -T postgres psql -U postgres -c "CREATE DATABASE ap_agent_test OWNER ap_owner" || \
+	  psql -U postgres -c "CREATE DATABASE ap_agent_test OWNER ap_owner"
+
+test:            ## full backend suite: unit + API integration against ap_agent_test (wiped and re-seeded each run)
+	cd $(BACKEND) && uv run pytest -q
+
+test-unit:       ## unit tests only (no database needed)
+	cd $(BACKEND) && uv run pytest -q tests/test_unit_domain.py tests/test_unit_ai.py
+
+e2e:             ## browser end-to-end check; needs api + worker + built web running on seeded demo data
+	cd frontend && node e2e/smoke.cjs

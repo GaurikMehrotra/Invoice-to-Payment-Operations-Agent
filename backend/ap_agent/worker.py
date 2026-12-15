@@ -109,7 +109,10 @@ async def main() -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:  # Windows event loops: Ctrl+C raises KeyboardInterrupt instead
+            pass
     log.info("worker started", extra={"worker": WORKER_ID})
     last_sweep = 0.0
     while not stop.is_set():
@@ -133,4 +136,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:  # Windows: no signal handler, Ctrl+C lands here
+        pass

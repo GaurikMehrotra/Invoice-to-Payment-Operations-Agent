@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Guidance for working in this repository (Project 2, Invoice-to-Payment Operations Agent).
 

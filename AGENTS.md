@@ -19,6 +19,12 @@ Guidance for working in this repository (Project 2, Invoice-to-Payment Operation
 * Never report a document as malware-scanned unless a scanner ran. `allow_dev` is development-only.
 * No secrets in code, JSON settings or commits. Credentials go through the encrypted credential store.
 
+## Commits
+* Every commit is authored and committed as the repository owner, Gaurik Mehrotra. Set the identity on the clone
+  before committing (`git config user.name "Gaurik Mehrotra"` plus the owner's email); never commit as Claude, an
+  AI agent or any other identity.
+* Add no Co-Authored-By lines or other AI attribution trailers to commit messages or pull request descriptions.
+
 ## Database conventions
 * RLS on every tenant table; runtime role `ap_app` has NOBYPASSRLS. Requests use one transaction bound with
   `SET LOCAL app.current_org` — do not `commit()` mid-request.

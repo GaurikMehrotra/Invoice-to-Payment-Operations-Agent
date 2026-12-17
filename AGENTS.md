@@ -20,9 +20,11 @@ Guidance for working in this repository (Project 2, Invoice-to-Payment Operation
 * No secrets in code, JSON settings or commits. Credentials go through the encrypted credential store.
 
 ## Commits
-* Every commit is authored and committed as the repository owner, Gaurik Mehrotra. Set the identity on the clone
-  before committing (`git config user.name "Gaurik Mehrotra"` plus the owner's email); never commit as Claude, an
-  AI agent or any other identity.
+* Every commit is authored and committed as the repository owner, Gaurik Mehrotra, using the GitHub no-reply
+  address (keeps the personal email out of history). Set it on the clone before committing:
+  `git config user.name "Gaurik Mehrotra"` and
+  `git config user.email "294943791+GaurikMehrotra@users.noreply.github.com"`.
+  Never commit as Claude, an AI agent or any other identity.
 * Add no Co-Authored-By lines or other AI attribution trailers to commit messages or pull request descriptions.
 
 ## Database conventions

@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     worker_lease_seconds: int = 120
     # Run the queue worker inside the API process (single free-tier web service, no separate worker service).
     run_worker_in_api: bool = False
+    # Start-up demo seed for shell-less hosts (python -m ap_agent.bootstrap): none | three | all. Only seeds when the
+    # demo organization does not exist yet.
+    bootstrap_seed: Literal["none", "three", "all"] = "none"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
     @field_validator("database_url", "migration_database_url")

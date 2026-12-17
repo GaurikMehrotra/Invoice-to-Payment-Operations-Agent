@@ -6,6 +6,7 @@ services:
     name: ap-agent-api
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /healthz
@@ -31,6 +32,12 @@ services:
       # postgresql://ap_app:PASSWORD@ep-xxx.REGION.aws.neon.tech/ap_agent?sslmode=require
       - key: AP_DATABASE_URL
         sync: false
+      # Owner role, used only at start-up to apply migrations (ap_agent/bootstrap.py), never by the API itself.
+      - key: AP_MIGRATION_DATABASE_URL
+        sync: false
+      # One-time demo data on first start (skipped once the demo organization exists): none | three | all
+      - key: AP_BOOTSTRAP_SEED
+        value: all
       # Supabase Storage (S3-compatible). Endpoint: https://<project-ref>.supabase.co/storage/v1/s3
       - key: AP_STORAGE_BACKEND
         value: s3

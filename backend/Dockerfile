@@ -26,5 +26,6 @@ RUN useradd --system --uid 10001 --home-dir /app app && mkdir -p /app/var && cho
 USER app
 ENV PATH="/app/.venv/bin:$PATH" PORT=8000
 EXPOSE 8000
+# Start-up: optional migrations + one-time demo seed (ap_agent/bootstrap.py; both off unless configured), then the API.
 # Hosts such as Render set $PORT. --proxy-headers: the platform terminates TLS in front of the container.
-CMD ["sh", "-c", "exec uvicorn ap_agent.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "python -m ap_agent.bootstrap && exec uvicorn ap_agent.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

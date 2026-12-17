@@ -48,47 +48,27 @@ with it, and Render must use the same value. `AP_CORS_ORIGINS` can stay a placeh
 1. **New → Blueprint**, pick this repository. [`render.yaml`](../../render.yaml) defines one free web service built
    from [`backend/Dockerfile`](../../backend/Dockerfile): Ubuntu 24.04, Python 3.12, Tesseract OCR, dependencies
    exactly as in `uv.lock`.
-2. Render asks for the values marked `sync: false`. Paste them from `deploy/.env.render`, all except
-   `AP_MIGRATION_DATABASE_URL`: the owner role stays on your machine. Leave `AP_AI_MODEL` and `AP_GEMINI_API_KEY`
-   empty for now.
+2. Render asks for the values marked `sync: false`. Paste them from `deploy/.env.render`. Leave `AP_AI_MODEL` and
+   `AP_GEMINI_API_KEY` empty for now. The blueprint uses the Singapore region; change `region` in `render.yaml` to
+   match your Neon region if it differs.
 3. After the deploy, open `https://<service>.onrender.com/readyz`. It should show `"database": "ok"`. It reports
-   `not_ready` if the database is unreachable or the runtime role could bypass row-level security. The schema
-   doesn't exist yet; the next step creates it.
+   `not_ready` if the database is unreachable or the runtime role could bypass row-level security.
 
-## 5. Create the schema and seed the demo organization (from your machine, once)
-With Docker Desktop (recommended; the image includes Tesseract, which the scanned demo invoice needs). On Windows,
-run these in PowerShell from the repository root:
+## 5. Schema and demo data (automatic)
+On every start the container runs `python -m ap_agent.bootstrap` before the API:
+- with `AP_MIGRATION_DATABASE_URL` set (the Neon owner role), it applies migrations (`alembic upgrade head`, a no-op
+  when current). The API itself still connects only as `ap_app`, which row-level security applies to;
+- with `AP_BOOTSTRAP_SEED=all` (or `three`), it creates the labelled demo organization, its users and invoices, but
+  only if that organization does not exist yet, so restarts never duplicate data.
 
-```bash
-docker build -t ap-agent-api backend
-```
+The first start therefore takes a minute longer; the Render log lists the demo users and the seeded invoices. The
+shared demo password is in [DEMO_WALKTHROUGH.md](DEMO_WALKTHROUGH.md). To keep the owner credentials off the
+server, remove `AP_MIGRATION_DATABASE_URL` after the first successful start and add it back only for a release that
+changes the schema. You can also run the same steps yourself from a machine that can reach Neon:
+`docker run --rm --env-file deploy/.env.render <image> python -m ap_agent.bootstrap`.
 
-```bash
-docker run --rm --env-file deploy/.env.render ap-agent-api sh -c "alembic upgrade head && python -m ap_agent.demo.seed --invoices all"
-```
-
-Without Docker, use `uv` from `backend/`. Load the file into the current PowerShell session, then run the
-migrations and the three-invoice seed (the text PDFs; the full set's scanned invoice needs a local Tesseract):
-
-```bash
-Get-Content ..\deploy\.env.render | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }
-```
-
-```bash
-uv run alembic upgrade head
-```
-
-```bash
-uv run python -m ap_agent.demo.seed --invoices three
-```
-
-The seed prints the demo users and their shared demo password. These are the sign-ins for the hosted demo, so put
-them in your README or portfolio if you want visitors to try it. It also prints a demo MCP token and webhook secret.
-They work only for the demo organization; keep them private.
-
-Later schema changes: run the same `alembic upgrade head` before or right after deploying the new code.
-To reset the demo, drop and recreate the Neon database (or branch it, see below), run `roles.sql`'s `GRANT` again,
-then repeat this step.
+To reset the demo, drop and recreate the Neon database (or restore a branch), run `roles.sql`'s `GRANT` again, and
+restart the service.
 
 ## 6. Vercel (frontend)
 1. **Add New → Project**, import this repository, set **Root Directory** to `frontend` (framework: Next.js).

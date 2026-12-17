@@ -5,8 +5,10 @@ Run: uvicorn ap_agent.main:app --port 8000
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from contextlib import asynccontextmanager
 import time
 import uuid
 
@@ -38,7 +40,28 @@ HTTP_REQUESTS = Counter("ap_http_requests_total", "HTTP requests", ["method", "r
 HTTP_LATENCY = Histogram("ap_http_request_seconds", "HTTP request latency", ["method", "route"])
 _CID = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
-app = FastAPI(title="Invoice-to-Payment Operations Agent", version="0.1.0",
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """With AP_RUN_WORKER_IN_API=true the queue worker runs inside this process (one free-tier web service). Jobs are
+    durable in PostgreSQL, so a host that sleeps the service only delays them; they resume on the next request."""
+    task, stop = None, None
+    if settings.run_worker_in_api:
+        from . import worker
+
+        stop = asyncio.Event()
+        task = asyncio.create_task(worker.run_loop(stop), name="in-process-worker")
+    try:
+        yield
+    finally:
+        if task is not None:
+            stop.set()
+            try:
+                await asyncio.wait_for(task, timeout=30)
+            except (TimeoutError, asyncio.CancelledError):
+                task.cancel()
+
+
+app = FastAPI(title="Invoice-to-Payment Operations Agent", version="0.1.0", lifespan=lifespan,
               description="Accounts-payable operations with human approval. Payments are SIMULATED — no money moves.")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Correlation-Id"])
@@ -56,6 +79,10 @@ async def correlation_and_metrics(request: Request, call_next):
         response = await call_next(request)
         status = response.status_code
         response.headers["X-Correlation-Id"] = cid
+        if settings.run_worker_in_api and request.method in ("POST", "PUT", "PATCH", "DELETE") and status < 400:
+            from . import worker
+
+            worker.wake()
         return response
     finally:
         route = request.scope.get("route")
@@ -109,8 +136,10 @@ async def readyz():
     checks = {}
     try:
         async with engine.connect() as c:
-            await c.execute(text("SELECT 1"))
-        checks["database"] = "ok"
+            su, bypass = (await c.execute(text(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"))).one()
+        # Tenant isolation relies on row-level security: a runtime role that can bypass it is a misconfiguration.
+        checks["database"] = "ok" if not (su or bypass) else "unsafe: runtime role is superuser or BYPASSRLS"
     except Exception as e:  # noqa: BLE001
         checks["database"] = f"error: {type(e).__name__}"
     if settings.redis_url:

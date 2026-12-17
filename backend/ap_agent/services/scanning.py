@@ -81,6 +81,6 @@ def may_proceed(status: str) -> tuple[bool, str]:
         return True, "scanner reported clean"
     if status == "infected":
         return False, "scanner reported infected"
-    if s.scan_unavailable_policy == "allow_dev" and s.is_dev:
+    if s.scan_unavailable_policy == "allow_dev" and s.scan_bypass_allowed:
         return True, f"DEVELOPMENT BYPASS: scan {status}; document was NOT malware-scanned"
     return False, f"scan {status}; policy blocks processing until a scan succeeds"

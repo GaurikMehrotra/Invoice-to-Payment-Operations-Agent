@@ -1,4 +1,5 @@
-"""Document intake validation and tenant-scoped original-document storage (integration_core LocalObjectStore)."""
+"""Document intake validation and tenant-scoped original-document storage: integration_core LocalObjectStore, or the
+S3-compatible store (Supabase Storage etc.) when AP_STORAGE_BACKEND=s3. Both implement integration_core ObjectStore."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from integration_core import SecurityViolation
-from integration_core.storage import LocalObjectStore
+from integration_core.storage import LocalObjectStore, ObjectStore
 
 from ..config import get_settings
 from ..errors import InvalidInput
@@ -25,13 +26,25 @@ ALLOWED = {
 }
 DECLARED_ALIASES = {"image/jpg": "image/jpeg", "application/x-pdf": "application/pdf", "image/pjpeg": "image/jpeg"}
 
-_store: LocalObjectStore | None = None
+_store: ObjectStore | None = None
 
 
-def object_store() -> LocalObjectStore:
+def build_object_store() -> ObjectStore:
+    s = get_settings()
+    if s.storage_backend == "s3":
+        from ..adapters.s3_store import S3ObjectStore
+
+        sec = lambda v: v.get_secret_value() if v else None  # noqa: E731
+        return S3ObjectStore(bucket=s.s3_bucket or "", endpoint_url=s.s3_endpoint_url, region=s.s3_region,
+                             access_key_id=sec(s.s3_access_key_id), secret_access_key=sec(s.s3_secret_access_key),
+                             prefix=s.s3_prefix)
+    return LocalObjectStore(s.storage_root)
+
+
+def object_store() -> ObjectStore:
     global _store
     if _store is None:
-        _store = LocalObjectStore(get_settings().storage_root)
+        _store = build_object_store()
     return _store
 
 

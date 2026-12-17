@@ -1,4 +1,5 @@
-"""Concrete providers: Anthropic, OpenAI, OpenAI-compatible endpoints and the labelled deterministic demo provider."""
+"""Concrete providers: Anthropic, OpenAI, OpenAI-compatible endpoints, Google Gemini and the labelled deterministic demo
+provider."""
 
 from __future__ import annotations
 
@@ -122,6 +123,78 @@ class OpenAIProvider:
         return _validate(req.schema, choice.message.content or ""), usage
 
 
+# Gemini finish reasons that mean the model or its safety system declined: final, never retried, never substituted.
+_GEMINI_DECLINED = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "IMAGE_SAFETY",
+                    "IMAGE_PROHIBITED_CONTENT"}
+
+
+class GeminiProvider:
+    """Google Gemini through the official google-genai SDK (Google AI Studio API key), with JSON-schema output.
+
+    Same contract as the other live providers: a policy block is a final `refusal`; only rate limits, timeouts,
+    connection and 5xx errors are retryable (on the same model). Cost is 0 unless prices are configured
+    (AP_AI_PRICE_INPUT_PER_MTOK / AP_AI_PRICE_OUTPUT_PER_MTOK), e.g. on the free tier.
+    """
+
+    name = "gemini"
+    mode = LIVE
+
+    def __init__(self, api_key: str | None, model: str | None):
+        from google import genai
+        from google.genai import errors, types
+
+        if not model:
+            raise ProviderError("AP_AI_MODEL is required for the Gemini provider (e.g. a model listed in Google AI "
+                                "Studio)", "configuration")
+        if not api_key:
+            raise ProviderError("AP_GEMINI_API_KEY is required for the Gemini provider", "configuration")
+        self._errors, self._types = errors, types
+        s = get_settings()
+        self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+            timeout=int(s.ai_timeout_seconds * 1000)))
+        self.model = model
+
+    async def structured(self, req: StructuredRequest) -> tuple[BaseModel, Usage]:
+        import httpx
+
+        err, types = self._errors, self._types
+        try:
+            resp = await self.client.aio.models.generate_content(
+                model=self.model, contents=req.user,
+                config=types.GenerateContentConfig(
+                    system_instruction=req.system, max_output_tokens=req.max_tokens,
+                    response_mime_type="application/json", response_json_schema=strict_json_schema(req.schema)))
+        except err.ClientError as e:
+            if e.code == 429:
+                raise ProviderError("rate limited by provider", "rate_limited", True) from e
+            if e.code in (401, 403):
+                raise ProviderError("provider authentication failed", "authentication") from e
+            raise ProviderError(f"provider rejected request ({e.code})", "bad_request") from e
+        except err.ServerError as e:
+            raise ProviderError(f"provider error {e.code}", "transient", True) from e
+        except httpx.TimeoutException as e:
+            raise ProviderError("provider timeout", "timeout", True) from e
+        except httpx.TransportError as e:
+            raise ProviderError("provider connection error", "transient", True) from e
+        um = resp.usage_metadata
+        usage = Usage(getattr(um, "prompt_token_count", 0) or 0, getattr(um, "candidates_token_count", 0) or 0)
+        usage.cost_usd = _estimate(self.model, usage.input_tokens, usage.output_tokens)
+        fb = resp.prompt_feedback
+        if fb is not None and fb.block_reason is not None:
+            raise ProviderError("model declined the request", "refusal")
+        if not resp.candidates:
+            raise ProviderError("provider returned no candidates", "provider_error")
+        cand = resp.candidates[0]
+        reason = getattr(cand.finish_reason, "name", str(cand.finish_reason or ""))
+        if reason in _GEMINI_DECLINED:
+            raise ProviderError("model declined the request", "refusal")
+        if reason == "MAX_TOKENS":
+            raise ProviderError("model output truncated (max_tokens)", "truncated")
+        parts = (cand.content.parts if cand.content and cand.content.parts else []) or []
+        text = "".join(p.text for p in parts if getattr(p, "text", None) and not getattr(p, "thought", False))
+        return _validate(req.schema, text), usage
+
+
 class DemoProvider:
     """Deterministic, offline provider for development and demonstrations. Results are produced by rules, never by
     a model, and every record it creates is labelled mode=demo_deterministic in the database and the UI."""
@@ -152,4 +225,6 @@ def build_provider():
         if not s.openai_base_url:
             raise ProviderError("AP_OPENAI_BASE_URL is required for openai_compatible", "configuration")
         return OpenAIProvider(key(s.openai_api_key), s.ai_model, s.openai_base_url, "openai_compatible")
+    if s.ai_provider == "gemini":
+        return GeminiProvider(key(s.gemini_api_key), s.ai_model)
     return DemoProvider()

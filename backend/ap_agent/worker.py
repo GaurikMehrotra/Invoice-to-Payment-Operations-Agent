@@ -103,8 +103,64 @@ async def sweep() -> None:
                 await queue.enqueue(s, org_id, "poll_mailbox", {}, dedupe_key=f"mailbox:{org_id}")
 
 
-async def main() -> None:
+_wake: asyncio.Event | None = None
+_hot_until = 0.0
+HOT_WINDOW_SECONDS = 60.0
+
+
+def wake() -> None:
+    """Called by the API after a write request: poll at full speed for a while (work was probably just queued).
+    A no-op when no worker runs in this process."""
+    global _hot_until
+    if _wake is not None:
+        _hot_until = asyncio.get_running_loop().time() + HOT_WINDOW_SECONDS
+        _wake.set()
+
+
+async def run_loop(stop: asyncio.Event) -> None:
+    """The worker loop. Busy: back-to-back. Recently woken: every worker_poll_seconds. Idle: doubling back-off up to
+    worker_idle_poll_seconds, so a serverless database is not kept awake by polling."""
+    global _wake
     s = get_settings()
+    loop = asyncio.get_running_loop()
+    _wake = asyncio.Event()
+    log.info("worker started", extra={"worker": WORKER_ID})
+    last_sweep = -1e9
+    delay = s.worker_poll_seconds
+    try:
+        while not stop.is_set():
+            if loop.time() - last_sweep > s.worker_sweep_seconds:
+                try:
+                    await sweep()
+                except Exception:  # noqa: BLE001
+                    log.exception("sweep failed")
+                last_sweep = loop.time()
+            try:
+                did = await run_one()
+            except Exception:  # noqa: BLE001
+                log.exception("worker loop error")
+                did = False
+            if did:
+                delay = s.worker_poll_seconds
+                continue
+            if loop.time() < _hot_until:
+                delay = s.worker_poll_seconds
+            else:
+                delay = min(max(delay * 2, s.worker_poll_seconds), max(s.worker_idle_poll_seconds, s.worker_poll_seconds))
+            _wake.clear()
+            stop_task = asyncio.ensure_future(stop.wait())
+            wake_task = asyncio.ensure_future(_wake.wait())
+            try:
+                await asyncio.wait({stop_task, wake_task}, timeout=delay, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                stop_task.cancel()
+                wake_task.cancel()
+    finally:
+        _wake = None
+        log.info("worker stopped")
+
+
+async def main() -> None:
     configure_json_logging(level=os.environ.get("AP_LOG_LEVEL", "INFO"))
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -113,26 +169,7 @@ async def main() -> None:
             loop.add_signal_handler(sig, stop.set)
         except NotImplementedError:  # Windows event loops: Ctrl+C raises KeyboardInterrupt instead
             pass
-    log.info("worker started", extra={"worker": WORKER_ID})
-    last_sweep = 0.0
-    while not stop.is_set():
-        if loop.time() - last_sweep > s.worker_sweep_seconds:
-            try:
-                await sweep()
-            except Exception:  # noqa: BLE001
-                log.exception("sweep failed")
-            last_sweep = loop.time()
-        try:
-            did = await run_one()
-        except Exception:  # noqa: BLE001
-            log.exception("worker loop error")
-            did = False
-        if not did:
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=s.worker_poll_seconds)
-            except TimeoutError:
-                pass
-    log.info("worker stopped")
+    await run_loop(stop)
 
 
 if __name__ == "__main__":

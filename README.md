@@ -8,12 +8,12 @@ pay or close exceptions.
 
 > **SIMULATED PAYMENT — NO MONEY TRANSFERRED.** This application never moves real money.
 
-Built on Project 1's `integration-core` (pinned commit `31fb27c`), see
+Built on Project 1's `integration-core` (pinned commit `c23148c`), see
 [docs/architecture/PROJECT1_CORE_USAGE.md](docs/architecture/PROJECT1_CORE_USAGE.md).
 
 ## Stack
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 (async) · PostgreSQL 16 (RLS) · Alembic · Redis · LangGraph · MCP ·
-Anthropic / OpenAI / OpenAI-compatible / labelled demo provider · Next.js 16 · React 19 · Tailwind 4 · Recharts.
+Anthropic / OpenAI / OpenAI-compatible / Gemini / labelled demo provider · S3-compatible storage · Next.js 16 · React 19 · Tailwind 4 · Recharts.
 
 ## Quick start
 See [docs/operations/LOCAL_SETUP.md](docs/operations/LOCAL_SETUP.md), then
@@ -25,6 +25,9 @@ make api      # terminal 1
 make worker   # terminal 2
 make web      # terminal 3 -> http://localhost:3000
 ```
+
+Hosted demo on free tiers (Vercel, Render, Neon, Supabase Storage, optional Gemini):
+[docs/operations/DEPLOYMENT.md](docs/operations/DEPLOYMENT.md).
 
 ## Layout
 ```
@@ -43,7 +46,8 @@ Architecture: [System](docs/architecture/SYSTEM_ARCHITECTURE.md) · [Project 1 c
 · [AI agent](docs/architecture/AI_AGENT_DESIGN.md) · [MCP tools](docs/architecture/MCP_TOOL_CONTRACTS.md)
 · [Approval & payment safety](docs/architecture/APPROVAL_AND_PAYMENT_SAFETY.md) · [Extraction](docs/architecture/DOCUMENT_EXTRACTION.md)
 
-Operations: [Local setup](docs/operations/LOCAL_SETUP.md) · [AI providers](docs/operations/AI_PROVIDER_CONFIGURATION.md)
+Operations: [Local setup](docs/operations/LOCAL_SETUP.md) · [Hosted demo deployment](docs/operations/DEPLOYMENT.md)
+· [AI providers](docs/operations/AI_PROVIDER_CONFIGURATION.md)
 · [Demo walkthrough](docs/operations/DEMO_WALKTHROUGH.md) · [Known limitations](docs/operations/KNOWN_LIMITATIONS.md)
 
 Tax checks are tenant-configured rules, not legal or tax advice.

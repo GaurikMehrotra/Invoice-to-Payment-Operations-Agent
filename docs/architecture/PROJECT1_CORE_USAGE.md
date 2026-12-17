@@ -3,7 +3,7 @@
 Dependency (backend/pyproject.toml, locked in backend/uv.lock):
 
 ```
-integration-core[jsonschema] @ git+https://github.com/GaurikMehrotra/enterprise-integration-data-migration-platform.git@31fb27c110f34d3afe3b59647d86b48de4c17c94#subdirectory=packages/integration_core
+integration-core[jsonschema] @ git+https://github.com/GaurikMehrotra/enterprise-integration-data-migration-platform.git@c23148c61aff33a4009547b9cee65df643ce299a#subdirectory=packages/integration_core
 ```
 
 `ap_agent.main` and the worker assert `integration_core.API_VERSION == "1"` at startup and refuse to start otherwise.
@@ -15,7 +15,7 @@ not modified.
 | `integration_core` | `TenantContext`, `tenant_scope`, `Principal`, `ResourceRef`, `RoleMatrixAuthorizer`, `require`, `AccessDenied`, `get_correlation_id`, `set_correlation_id`, `content_hash`, `MalformedRecordError`, `SecurityViolation`, `RetryPolicy`, `retry_async`, `TransientError`, `PermanentError`, `RateLimitedError`, `Cursor`, `RecordState` | deps, rbac, services, worker |
 | `integration_core.context` | `get_tenant_context` | adapters |
 | `integration_core.observability` | `configure_json_logging`, `AuditEvent` | main, worker, audit sink adapter |
-| `integration_core.storage` | `LocalObjectStore` | document storage |
+| `integration_core.storage` | `ObjectStore` (protocol implemented by the S3 adapter), `LocalObjectStore` | document storage |
 | `integration_core.security` | `redact`, `CredentialRef`, `FernetEncryptionProvider`, `credential_fingerprint`, `derive_fernet_key`, `dump_credential_secret`, `parse_credential` | credentials adapter, AI gateway, intake |
 | `integration_core.webhooks` | `verify_signature`, `parse_event` | webhook intake (`X-EIP-Signature`) |
 | `integration_core.connectors` | `TargetConnector`, `ConnectorSpec`, `ConnectorKind`, `Capability`, `ConnectorRuntime`, `HealthReport`, `HealthStatus`, `TargetRecord`, `WriteResult` | `ProcurementTarget`, `FinanceSimulatorTarget` |

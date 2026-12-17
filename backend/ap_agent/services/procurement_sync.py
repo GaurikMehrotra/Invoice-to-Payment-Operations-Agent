@@ -18,7 +18,6 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
 
 from integration_core import TenantContext, content_hash
-from integration_core.storage import LocalObjectStore
 from integration_core.connectors import (
     Capability, ConnectorKind, ConnectorRuntime, ConnectorSpec, HealthReport, HealthStatus, TargetConnector,
     TargetRecord, WriteResult,
@@ -36,7 +35,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..adapters.audit import audit
 from ..adapters.metrics import metrics
 from ..adapters.stores import DbDeadLetterSink, DbIdempotencyStore, DbRecordStateStore
-from ..config import get_settings
 from ..errors import InvalidInput, NotFound
 from ..models import (
     GoodsReceipt, GRLine, IntegrationConnection, POLine, PurchaseOrder, Supplier, SupplierIdentifier, SyncRun,
@@ -247,8 +245,10 @@ class ProcurementTarget(TargetConnector):
         raise PermanentError(f"unsupported entity {entity}")
 
 
-def object_store() -> LocalObjectStore:
-    return LocalObjectStore(get_settings().storage_root)
+def object_store():
+    from .storage import object_store as shared_store
+
+    return shared_store()
 
 
 def put_export(org_id: uuid.UUID, data: bytes) -> str:

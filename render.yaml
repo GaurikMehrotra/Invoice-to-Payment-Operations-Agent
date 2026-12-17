@@ -1,0 +1,64 @@
+# Render Blueprint: the API with the queue worker running in-process, on Render's free web service.
+# Render → New → Blueprint → pick this repository. Values marked `sync: false` are asked for once in the dashboard;
+# they are never stored in this file. Full walkthrough: docs/operations/DEPLOYMENT.md
+services:
+  - type: web
+    name: ap-agent-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # "demo": real secrets are required as in production, but the visibly flagged scan bypass is allowed because
+      # no malware scanner fits on a free instance. Every affected invoice says so. Use "production" with ClamAV.
+      - key: AP_ENVIRONMENT
+        value: demo
+      - key: AP_SCANNER
+        value: none
+      - key: AP_SCAN_UNAVAILABLE_POLICY
+        value: allow_dev
+      # One free service: the worker runs inside the API process. Jobs live in PostgreSQL, so a sleeping service
+      # only delays them. Long idle polling lets Neon scale to zero once Render has put the service to sleep.
+      - key: AP_RUN_WORKER_IN_API
+        value: "true"
+      - key: AP_WORKER_IDLE_POLL_SECONDS
+        value: "120"
+      - key: AP_WORKER_SWEEP_SECONDS
+        value: "600"
+      # Neon: the runtime role ap_app (no BYPASSRLS), DIRECT host (no "-pooler"), e.g.
+      # postgresql://ap_app:PASSWORD@ep-xxx.REGION.aws.neon.tech/ap_agent?sslmode=require
+      - key: AP_DATABASE_URL
+        sync: false
+      # Supabase Storage (S3-compatible). Endpoint: https://<project-ref>.supabase.co/storage/v1/s3
+      - key: AP_STORAGE_BACKEND
+        value: s3
+      - key: AP_S3_ENDPOINT_URL
+        sync: false
+      - key: AP_S3_REGION
+        sync: false
+      - key: AP_S3_BUCKET
+        value: invoices
+      - key: AP_S3_ACCESS_KEY_ID
+        sync: false
+      - key: AP_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: AP_JWT_SECRET
+        sync: false
+      # Fernet key(s), comma-separated, newest first. Keep a copy: losing it makes stored connector secrets unreadable.
+      - key: AP_ENCRYPTION_KEYS
+        sync: false
+      # The Vercel URL of the frontend, as a JSON list: ["https://your-app.vercel.app"]
+      - key: AP_CORS_ORIGINS
+        sync: false
+      # Optional Upstash Redis (rediss://...) for rate limits. Empty: rate limits use PostgreSQL.
+      - key: AP_REDIS_URL
+        value: ""
+      # AI: "demo" (deterministic, labelled DEMO) until a key exists. Later: gemini + model + key.
+      - key: AP_AI_PROVIDER
+        value: demo
+      - key: AP_AI_MODEL
+        sync: false
+      - key: AP_GEMINI_API_KEY
+        sync: false

@@ -3,16 +3,37 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def asyncpg_url(url: str) -> str:
+    """Accept provider connection strings as pasted (Neon, Render, Supabase): `postgres://` or `postgresql://` with
+    libpq parameters. asyncpg takes `ssl=` instead of `sslmode=` and has no `channel_binding`, so translate them."""
+    parts = urlsplit(url)
+    scheme = parts.scheme
+    if scheme in ("postgres", "postgresql"):
+        scheme = "postgresql+asyncpg"
+    query = []
+    for k, v in parse_qsl(parts.query, keep_blank_values=True):
+        if k == "sslmode":
+            query.append(("ssl", v))
+        elif k in ("channel_binding", "options") and scheme == "postgresql+asyncpg":
+            continue
+        else:
+            query.append((k, v))
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AP_", env_file=".env", extra="ignore")
 
-    environment: Literal["development", "test", "production"] = "development"
+    # development / test: local work. demo: a hosted portfolio demo on synthetic data. It needs real secrets like
+    # production, but may use the visibly flagged scan bypass (no ClamAV on small hosts). production: no bypasses.
+    environment: Literal["development", "test", "demo", "production"] = "development"
     log_level: str = "INFO"
 
     # Runtime role (no table ownership, subject to RLS) and owner role (migrations only).
@@ -26,7 +47,16 @@ class Settings(BaseSettings):
     # Fernet keys, newest first, comma-separated. Used for credentials at rest (integration_core FernetEncryptionProvider).
     encryption_keys: SecretStr = SecretStr("")
 
+    # Object storage for original documents and imported CSVs: "local" (filesystem, integration_core LocalObjectStore)
+    # or "s3" (any S3-compatible service: Supabase Storage, R2, AWS S3, MinIO). S3 credentials come from env only.
+    storage_backend: Literal["local", "s3"] = "local"
     storage_root: str = "var/objects"
+    s3_bucket: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_region: str | None = None
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_prefix: str = ""
     mailbox_root: str = "var/mailbox"
     max_upload_bytes: int = 15 * 1024 * 1024
 
@@ -42,12 +72,13 @@ class Settings(BaseSettings):
     tesseract_cmd: str | None = None
     ocr_dpi: int = 200
 
-    # AI provider: anthropic | openai | openai_compatible | demo. "demo" is deterministic and clearly labelled.
-    ai_provider: Literal["anthropic", "openai", "openai_compatible", "demo"] = "demo"
+    # AI provider: anthropic | openai | openai_compatible | gemini | demo. "demo" is deterministic and clearly labelled.
+    ai_provider: Literal["anthropic", "openai", "openai_compatible", "gemini", "demo"] = "demo"
     ai_model: str | None = None
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None
+    gemini_api_key: SecretStr | None = None
     ai_timeout_seconds: float = 90.0
     ai_max_retries: int = 2
     ai_max_requests_per_invoice: int = 6
@@ -60,24 +91,42 @@ class Settings(BaseSettings):
     mcp_tool_timeout_seconds: float = 20.0
 
     worker_poll_seconds: float = 1.0
+    # When idle, the worker backs off from worker_poll_seconds up to this interval (fewer database wake-ups, so
+    # serverless Postgres such as Neon can scale to zero). Any write request wakes an in-process worker at once.
+    worker_idle_poll_seconds: float = 1.0
     worker_sweep_seconds: float = 30.0
     worker_lease_seconds: int = 120
+    # Run the queue worker inside the API process (single free-tier web service, no separate worker service).
+    run_worker_in_api: bool = False
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    @field_validator("database_url", "migration_database_url")
+    @classmethod
+    def _normalise_db_url(cls, v: str) -> str:
+        return asyncpg_url(v)
 
     @model_validator(mode="after")
     def _guard_production(self) -> "Settings":
-        if self.environment == "production":
-            if self.scan_unavailable_policy == "allow_dev":
-                raise ValueError("AP_SCAN_UNAVAILABLE_POLICY=allow_dev is a development-only bypass")
-            if "dev-only" in self.jwt_secret.get_secret_value():
-                raise ValueError("AP_JWT_SECRET must be set in production")
+        if self.environment in ("production", "demo"):
+            if self.environment == "production" and self.scan_unavailable_policy == "allow_dev":
+                raise ValueError("AP_SCAN_UNAVAILABLE_POLICY=allow_dev is not allowed in production")
+            if "dev-only" in self.jwt_secret.get_secret_value() or len(self.jwt_secret.get_secret_value()) < 32:
+                raise ValueError(f"AP_JWT_SECRET (at least 32 characters) must be set in {self.environment}")
             if not self.encryption_keys.get_secret_value():
-                raise ValueError("AP_ENCRYPTION_KEYS must be set in production")
+                raise ValueError(f"AP_ENCRYPTION_KEYS must be set in {self.environment}")
+            if self.storage_backend == "s3" and not (self.s3_bucket and self.s3_access_key_id and self.s3_secret_access_key):
+                raise ValueError("AP_S3_BUCKET, AP_S3_ACCESS_KEY_ID and AP_S3_SECRET_ACCESS_KEY are required for s3 storage")
         return self
 
     @property
     def is_dev(self) -> bool:
-        return self.environment != "production"
+        """Local development or tests only. Hosted demo and production are not dev (no reset, no derived keys)."""
+        return self.environment in ("development", "test")
+
+    @property
+    def scan_bypass_allowed(self) -> bool:
+        """The flagged allow_dev scan bypass is honoured locally and on the labelled hosted demo, never in production."""
+        return self.environment in ("development", "test", "demo")
 
 
 @lru_cache
